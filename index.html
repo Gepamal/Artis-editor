@@ -88,6 +88,8 @@ th{font-size:12px;color:var(--muted);font-weight:500}
 .list li{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line)}
 .list li .t{flex:1;cursor:pointer} .list li.on{background:#2b2615}
 .list li .n{width:22px;color:var(--muted);font-size:12px}
+.list li .grip{cursor:grab;touch-action:none;user-select:none;padding:4px 8px;font-size:20px;color:var(--muted);line-height:1}
+.list li.drag{opacity:.45} .list li.dropb{box-shadow:0 -3px 0 var(--accent)} .list li.dropa{box-shadow:0 3px 0 var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .chip{padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;font-size:13px}
 .chip.on{background:var(--accent);color:#1a1300;border-color:var(--accent);font-weight:600}
@@ -131,7 +133,7 @@ body:has(#stage.on) .toast{bottom:160px}
 #savePanel{display:none;margin-top:10px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:#211d12}
 #savePanel.on{display:block}
 #savePanel .mode{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 4px} #savePanel .mode label.dis{opacity:.45}
-body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.locked #slAddRow{display:none} #slItems.fold{display:none}
+body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.locked #slItems .grip,body.locked #slAddRow{display:none} #slItems.fold{display:none}
 #saveStatus{font-size:13px} #saveStatus:empty{display:none}
 #btnSave.open{outline:2px solid #fff3}
 #saveLog{font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin-top:8px;color:#c9ccd3}
@@ -140,7 +142,7 @@ body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.l
 </head>
 <body>
 <header>
-  <h1>Artis Editor <span class="muted" style="font-weight:400;font-size:12px">version 1.34</span></h1>
+  <h1>Artis Editor <span class="muted" style="font-weight:400;font-size:12px">version 1.35</span></h1>
   <span id="status" class="pill">Déconnecté</span>
   <span id="ports" style="display:none" class="row"><select id="inSel" title="Entrée MIDI"></select><select id="outSel" title="Sortie MIDI"></select></span>
   <button id="btnPorts" class="small" title="Choisir les ports MIDI à la main" style="display:none">⚙ Ports</button>
@@ -258,7 +260,7 @@ body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.l
     <ul class="list" id="slItems"></ul>
     <div class="row" id="slAddRow" style="margin-top:8px">
       <button class="small" id="btnSlAddCur" disabled>+ Multi en cours</button>
-      <select id="slAddFav"></select><button class="small" id="btnSlAddFav">+ favori</button>
+      <select id="slAddFav"></select><button class="small" id="btnSlAddFav">+ favori</button> <button class="small" id="btnSlNew" title="Crée un morceau : titre, son, transpose et place">+ Nouveau morceau</button>
       
     </div>
     <pre id="slCheck" class="note" style="display:none;white-space:pre-wrap;margin-top:8px"></pre>
@@ -997,7 +999,7 @@ function renderSetlist2() {
   if (!sl.items.length) ul.innerHTML = '<li class="muted">Setlist vide : ajoute le Multi en cours ou un favori.</li>';
   sl.items.forEach((it, i) => {
     const li = document.createElement('li'); if (stage.on && stage.i === i) li.className = 'on';
-    li.innerHTML = `<span class="n">${i + 1}</span><span class="t">${esc(it.title || it.name)} ${it.transpose ? ` <span class="trb">${trTxt(it.transpose)}</span>` : ''} <span class="muted">· ${kindLbl(it)}${noteTxt(it.note) ? ' · ' + esc(noteTxt(it.note)) : ''}</span></span>
+    li.innerHTML = `<span class="grip" title="Glisse pour déplacer le morceau">⠿</span><span class="n">${i + 1}</span><span class="t">${esc(it.title || it.name)} ${it.transpose ? ` <span class="trb">${trTxt(it.transpose)}</span>` : ''} <span class="muted">· ${kindLbl(it)}${noteTxt(it.note) ? ' · ' + esc(noteTxt(it.note)) : ''}</span></span>
       <button class="small" data-a="up">↑</button><button class="small" data-a="dn">↓</button><button class="small" data-a="ren" title="Titre, transpose et note du morceau">✎</button><button class="small" data-a="del">✕</button>`;
     li.addEventListener('click', e => {
       const a = e.target.dataset && e.target.dataset.a, it2 = sl.items;
@@ -1012,6 +1014,25 @@ function renderSetlist2() {
         it.title = t.trim(); it.transpose = Math.max(-48, Math.min(48, parseInt(tr, 10) || 0)); it.note = (n || '').trim(); }
       else if (!a) { goSong(it); return; }
       save(); renderSetlist();
+    });
+    const grip = li.querySelector('.grip');
+    grip.addEventListener('click', e => e.stopPropagation());
+    grip.addEventListener('pointerdown', e => {
+      if (document.body.classList.contains('locked')) return;
+      e.preventDefault(); grip.setPointerCapture(e.pointerId); li.classList.add('drag');
+      const rows = () => [...ul.children].filter(x => x.tagName === 'LI' && x !== li);
+      let to = i, edge = 0, tmr = setInterval(() => { if (edge) window.scrollBy(0, edge); }, 30);
+      const mark = y => { rows().forEach(x => x.classList.remove('dropb', 'dropa'));
+        const r = rows(); let k = r.findIndex(x => { const b = x.getBoundingClientRect(); return y < b.top + b.height / 2; });
+        if (k < 0) { k = r.length; if (r.length) r[r.length - 1].classList.add('dropa'); } else r[k].classList.add('dropb');
+        to = k; };
+      const mv = ev => { mark(ev.clientY); edge = ev.clientY < 90 ? -14 : ev.clientY > innerHeight - 90 ? 14 : 0; };
+      const up = ev => { clearInterval(tmr); grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+        rows().forEach(x => x.classList.remove('dropb', 'dropa')); li.classList.remove('drag');
+        if (ev.type === 'pointerup' && to !== i) { const [m] = sl.items.splice(i, 1); sl.items.splice(to, 0, m); save(); }
+        renderSetlist(); };
+      grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+      mv(e);
     });
     ul.appendChild(li);
   });
@@ -1620,6 +1641,21 @@ $('#btnSlNew').onclick = () => { const n = prompt('Nom de la setlist', 'Concert 
 $('#btnSlRen').onclick = () => { const s = curSl(); if (!s) return; const n = prompt('Nouveau nom', s.name); if (n) { s.name = n.trim(); save(); renderSetlist(); } };
 $('#btnSlDel').onclick = () => { const s = curSl(); if (!s || !confirm('Supprimer la setlist « ' + s.name + ' » ?')) return; DB.setlists = DB.setlists.filter(x => x !== s); DB.curSl = DB.setlists[0] ? DB.setlists[0].id : null; save(); renderSetlist(); };
 $('#btnSlAddCur').onclick = () => { const s = curSl(); if (!s) { toast('Crée d\'abord une setlist'); return; } if (!S.cur) return; s.items.push({multi: S.cur.id, name: S.cur.name, title: '', note: ''}); save(); renderSetlist(); };
+$('#btnSlNew').onclick = () => {
+  const s = curSl(); if (!s) { toast('Crée d\'abord une setlist'); return; }
+  const t = prompt('Titre du morceau'); if (!t || !t.trim()) return;
+  const sn = prompt('Son : n° de bouton favori (1 à 10) ou n° de Multi (ex. 282)'); if (!sn) return;
+  const v = parseInt(sn, 10); if (!(v >= 1)) { toast('Numéro invalide'); return; }
+  const f = v <= 10 ? slotFav(v) : null, nid = f ? f.multi : v;
+  if (v <= 10 && !f) { toast('Le bouton ' + v + ' est vide'); return; }
+  const kind = f ? kindOf(f) : 'multi';
+  const nm = f ? (f.label || f.name) : (Artis.names[MULTI + ':' + nid] || (LIB && (LIB.list.find(m => m.id === nid) || {}).name) || 'Multi ' + nid);
+  const tr = prompt('Transpose du morceau en demi-tons (ex. 4, -3, 0)', '0'); if (tr === null) return;
+  const pos = prompt('Place dans la liste (1 à ' + (s.items.length + 1) + ', vide = à la fin)', ''); if (pos === null) return;
+  const p = Math.max(1, Math.min(s.items.length + 1, parseInt(pos, 10) || s.items.length + 1));
+  s.items.splice(p - 1, 0, {kind, multi: nid, name: nm, title: t.trim(), note: '', transpose: Math.max(-48, Math.min(48, parseInt(tr, 10) || 0))});
+  save(); renderSetlist(); toast('Morceau ajouté en place ' + p);
+};
 $('#btnSlAddFav').onclick = () => { const s = curSl(), f = DB.favs[+$('#slAddFav').value]; if (!s) { toast('Crée d\'abord une setlist'); return; } if (!f) return; s.items.push({kind: kindOf(f), multi: f.multi, name: f.label || f.name, title: '', note: '', transpose: 0}); save(); renderSetlist(); };
 $('#btnSlTxt').onclick = () => { const s = curSl(); if (!s) { toast('Choisis une setlist'); return; } download(s.name.replace(/[^\w\- ]+/g, '_') + '.txt', setlistText(s), 'text/plain;charset=utf-8'); };
 const b64 = a => { let t = ''; for (let i = 0; i < a.length; i += 4096) t += String.fromCharCode(...a.slice(i, i + 4096)); return btoa(t); };
