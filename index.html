@@ -152,7 +152,7 @@ body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.l
 </head>
 <body>
 <header>
-  <h1>Artis Editor <span class="muted" style="font-weight:400;font-size:12px">version 1.36</span></h1>
+  <h1>Artis Editor <span class="muted" style="font-weight:400;font-size:12px">version 1.37</span></h1>
   <span id="status" class="pill">Déconnecté</span>
   <span id="ports" style="display:none" class="row"><select id="inSel" title="Entrée MIDI"></select><select id="outSel" title="Sortie MIDI"></select></span>
   <button id="btnPorts" class="small" title="Choisir les ports MIDI à la main" style="display:none">⚙ Ports</button>
@@ -304,7 +304,7 @@ body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.l
 <div class="toast" id="toast"></div>
 <dialog id="structDlg"><form method="dialog">
   <h3 style="margin:0 0 6px">Structure : <span id="structTitle"></span></h3>
-  <p class="muted" style="margin:0 0 8px;font-size:13px">Une ligne par partie. Format : <code>Nom | détail</code>, par ex. <code>Refrain x2 | Am F7 Am D</code>. En scène : toucher le cadre = partie suivante.</p>
+  <p class="muted" style="margin:0 0 8px;font-size:13px">Une ligne par partie. Format : <code>Nom | détail</code>, par ex. <code>Refrain x2 | Am F7 Am D</code>. Écris les accords dans la <b>tonalité du groupe</b> : en scène, la page les affiche transposés dans celle que tu joues. Toucher le cadre = partie suivante.</p>
   <textarea id="structTxt" spellcheck="false"></textarea>
   <div class="row" style="justify-content:flex-end;margin-top:8px;gap:8px"><button value="cancel">Annuler</button><button value="ok" class="primary">Enregistrer</button></div>
 </form></dialog>
@@ -1122,13 +1122,25 @@ let stageTok = 0, stageBusy = false;
 /* Structure du morceau : une ligne = une partie, « Nom | détail » (ex. « Refrain | Am F7 Am D »).
    En scène, toucher le cadre = partie suivante ; « ◀ » = partie précédente. Elle remplace la liste des morceaux à l'écran. */
 const structLines = it => (it && it.struct || '').split('\n').map(x => x.trim()).filter(Boolean);
+// Accords de la structure : écrits dans la tonalité du groupe, affichés dans celle que tu JOUES (− transpose du morceau)
+const NAT = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11}, FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const CHORD = /^([A-G])([#b]?)((?:m|maj|min|dim|aug|sus|add|M|°|ø|\+|-|\d|\(|\))*)$/;
+const trChordPart = (c, d) => { const m = CHORD.exec(c); if (!m) return null; const n = (NAT[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + d + 120) % 12; return FLAT[n] + m[3]; };
+function trChords(txt, d) {
+  if (!d) return txt;
+  return txt.replace(/[A-G][^\s,|]*/g, tok => {
+    const m = /^(.*?)([.…:;!?)]*)$/.exec(tok), core = m[1], tail = m[2];
+    const parts = core.split('/'), out = parts.map(p => trChordPart(p, d));
+    return out.every(x => x !== null) ? out.join('/') + tail : tok;
+  });
+}
 function renderStruct(it) {
   const box = $('#stStruct'), L = structLines(it), on = L.length > 0;
   box.classList.toggle('has', on); $('#stage').classList.toggle('hasStruct', on);
   if (!on) { box.innerHTML = ''; return; }
   stage.sec = Math.max(0, Math.min(L.length - 1, stage.sec || 0));
   box.innerHTML = `<button class="back" data-b="1">◀ partie</button>` + L.map((x, k) => { const [n, ...d] = x.split('|');
-    return `<div class="sec${k === stage.sec ? ' on' : k < stage.sec ? ' done' : ''}"><b>${esc(n.trim())}</b>${d.length ? `<i>${esc(d.join('|').trim())}</i>` : ''}</div>`; }).join('');
+    return `<div class="sec${k === stage.sec ? ' on' : k < stage.sec ? ' done' : ''}"><b>${esc(n.trim())}</b>${d.length ? `<i>${esc(trChords(d.join('|').trim(), -(it.transpose || 0)))}</i>` : ''}</div>`; }).join('');
   const cur = box.querySelector('.sec.on'); if (cur) { const t = cur.offsetTop - box.clientHeight * 0.25; box.scrollTo({top: Math.max(0, t), behavior: 'smooth'}); }
 }
 function structStep(d) {
