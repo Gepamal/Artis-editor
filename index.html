@@ -152,7 +152,7 @@ body.locked .slot .act,body.locked #favs .act,body.locked #slItems button,body.l
 </head>
 <body>
 <header>
-  <h1>Artis Editor <span class="muted" style="font-weight:400;font-size:12px">version 1.38</span></h1>
+  <h1>Artis Editor <span class="muted" style="font-weight:400;font-size:12px">version 1.39</span></h1>
   <span id="status" class="pill">Déconnecté</span>
   <span id="ports" style="display:none" class="row"><select id="inSel" title="Entrée MIDI"></select><select id="outSel" title="Sortie MIDI"></select></span>
   <button id="btnPorts" class="small" title="Choisir les ports MIDI à la main" style="display:none">⚙ Ports</button>
@@ -845,7 +845,7 @@ function migrate(db) {
   return db;
 }
 function load() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && Array.isArray(j.favs)) DB = migrate(Object.assign(DB, j)); } catch (e) {} }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('Stockage local indisponible : exporte tes favoris pour ne pas les perdre.'); } }
+let save = function () { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('Stockage local indisponible : exporte tes favoris pour ne pas les perdre.'); } }
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 // Programme : Bank Select + Program Change canal 1 (validé le 15/11 : l'Artis charge le programme et quitte le mode Multi)
@@ -1892,6 +1892,19 @@ const SEEDS = [];
 // Appli installable et utilisable hors ligne (mode avion) quand la page est servie en https (GitHub Pages)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 load();
+// 1.39 : demande au navigateur de ne pas vider ce stockage tout seul (n'empêche pas un « Effacer les données » manuel ou à la fermeture)
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+// Appareil sans setlist (stockage vidé, nouveau téléphone) : bandeau bien visible pour réimporter avant de jouer
+function emptyWarn() {
+  let w = $('#emptyWarn'); const empty = !DB.setlists.length;
+  if (!empty) { if (w) w.remove(); return; }
+  if (!w) { w = document.createElement('div'); w.id = 'emptyWarn'; $('main').prepend(w); }
+  w.style.cssText = 'background:#c62828;color:#fff;border-radius:10px;padding:14px;font-size:17px;font-weight:600';
+  w.innerHTML = '⚠ Aucune setlist sur cet appareil (stockage du navigateur vide). Importe ton fichier de setlist avant de jouer. <button class="small" id="emptyImp" style="margin-left:8px">Importer…</button>';
+  $('#emptyImp').onclick = () => $('#fileImport').click();
+}
+const _save0 = save; save = function () { _save0(); emptyWarn(); };
+setTimeout(emptyWarn, 0);
 // 1.20 : programme et Aux Send « à écrire à la sauvegarde » abandonnés (la page ne sait pas les écrire correctement) : on purge les restes
 if (DB.mix) for (const k in DB.mix) (DB.mix[k] || []).forEach(m => { if (m) { delete m.wantProg; delete m.wantName; delete m.wantAux; } });
 save();
